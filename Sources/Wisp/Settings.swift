@@ -58,6 +58,19 @@ enum Settings {
         set { d.set(newValue, forKey: "removeFillers") }
     }
 
+    /// Words and phrases the recogniser should expect (names, products, jargon),
+    /// one per line as typed in Settings.
+    static var customWordsText: String {
+        get { d.string(forKey: "customWords") ?? "InvestorHub\nHubSpot\nClaude\nClaude Code\nGmail\nNotion\nSlack\nGranola\nASX\nWisp" }
+        set { d.set(newValue, forKey: "customWords") }
+    }
+
+    static var customWords: [String] {
+        customWordsText.split(whereSeparator: { $0 == "\n" || $0 == "," })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     /// CoreAudio UID of the chosen input device; empty = follow the system default.
     static var microphoneUID: String {
         get { d.string(forKey: "microphoneUID") ?? "" }

@@ -15,6 +15,16 @@ final class AppModel: ObservableObject {
 
     @Published var holdKey: HoldKey = Settings.holdKey { didSet { Settings.holdKey = holdKey } }
     @Published var removeFillers = Settings.removeFillers { didSet { Settings.removeFillers = removeFillers } }
+    @Published var customWords = Settings.customWordsText {
+        didSet {
+            Settings.customWordsText = customWords
+            vocabularyReload?.invalidate()
+            vocabularyReload = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in
+                Task { @MainActor in Transcriber.shared.reloadVocabulary() }
+            }
+        }
+    }
+    private var vocabularyReload: Timer?
     @Published var microphoneUID = Settings.microphoneUID { didSet { Settings.microphoneUID = microphoneUID } }
 
     @Published var launchAtLogin = LaunchAtLogin.isEnabled

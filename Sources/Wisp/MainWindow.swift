@@ -528,6 +528,18 @@ private struct SettingsView: View {
                     Toggle("Remove filler words (um, uh, erm)", isOn: $app.removeFillers)
                 }
 
+                SwiftUI.Section {
+                    TextEditor(text: $app.customWords)
+                        .font(.body)
+                        .frame(minHeight: 110)
+                        .scrollContentBackground(.hidden)
+                } header: {
+                    Text("Custom words")
+                } footer: {
+                    Text("Names, products and jargon Wisp should listen for — one per line. Spell them how you want them written, e.g. HubSpot, Claude Code.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+
                 SwiftUI.Section("General") {
                     Toggle("Open Wisp at login", isOn: Binding(
                         get: { app.launchAtLogin },
@@ -577,7 +589,7 @@ private struct SettingsView: View {
 
                 SwiftUI.Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
-                    LabeledContent("Speech engine", value: "Apple on-device (macOS 26)")
+                    LabeledContent("Speech engine", value: "Apple on-device dictation (macOS 26)")
                     Button("Reveal Log in Finder") {
                         let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Wisp.log")
                         NSWorkspace.shared.activateFileViewerSelecting([url])

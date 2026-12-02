@@ -16,6 +16,11 @@ enum TranscriberError: LocalizedError {
 
 /// Records from the default microphone and turns it into text with Apple's
 /// on-device SpeechAnalyzer (macOS 26). Nothing leaves the Mac.
+///
+/// Uses DictationTranscriber rather than SpeechTranscriber: only the dictation
+/// model honours `AnalysisContext.contextualStrings`, which is how the user's
+/// custom words (names, products, jargon) get recognised. Tested side by side —
+/// SpeechTranscriber ignores the list entirely.
 @MainActor
 final class Transcriber {
     static let shared = Transcriber()
@@ -36,7 +41,7 @@ final class Transcriber {
     // One pre-warmed session so dictation starts the instant the key goes down.
     private final class TextBox { var text = ""; var finished = false }
     private struct Session {
-        let transcriber: SpeechTranscriber
+        let transcriber: DictationTranscriber
         let analyzer: SpeechAnalyzer
         let format: AVAudioFormat
         let input: AsyncStream<AnalyzerInput>.Continuation
@@ -68,8 +73,7 @@ final class Transcriber {
         do {
             locale = await Self.pickLocale()
             Log.note("locale \(self.locale.identifier)")
-            let probe = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                          reportingOptions: [], attributeOptions: [])
+            let probe = Self.makeTranscriber(locale)
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
                 state = .preparing("Downloading speech model…")
                 try await request.downloadAndInstall()
@@ -82,7 +86,7 @@ final class Transcriber {
     }
 
     private static func pickLocale() async -> Locale {
-        let supported = await SpeechTranscriber.supportedLocales
+        let supported = await DictationTranscriber.supportedLocales
         let current = Locale.current
         if let exact = supported.first(where: { $0.identifier(.bcp47) == current.identifier(.bcp47) }) {
             return exact
@@ -109,10 +113,34 @@ final class Transcriber {
         warmUpTask = nil
     }
 
+    private static func makeTranscriber(_ locale: Locale) -> DictationTranscriber {
+        DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+                             reportingOptions: [], attributeOptions: [])
+    }
+
+    /// Rebuilds the pre-warmed session so edited custom words take effect on
+    /// the next dictation. Does nothing mid-recording; the next warm-up picks
+    /// the new list up anyway.
+    func reloadVocabulary() {
+        guard state == .ready, let old = session else { return }
+        session = nil
+        old.input.finish()
+        old.results.cancel()
+        Task {
+            await old.analyzer.cancelAndFinishNow()
+            await warmUp()
+        }
+    }
+
     private func makeSession() async throws -> Session {
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                            reportingOptions: [], attributeOptions: [])
+        let transcriber = Self.makeTranscriber(locale)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let words = Settings.customWords
+        if !words.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = words
+            try await analyzer.setContext(context)
+        }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
             throw TranscriberError.noModel
         }
@@ -127,7 +155,7 @@ final class Transcriber {
             Log.note("results stream ended")
         }
         try await analyzer.start(inputSequence: stream)
-        Log.note("session warmed, format \(format)")
+        Log.note("session warmed, format \(format), \(words.count) custom words")
         return Session(transcriber: transcriber, analyzer: analyzer, format: format,
                        input: continuation, box: box, results: results)
     }
